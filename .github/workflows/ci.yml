@@ -29,8 +29,18 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: npm ci
+      - name: Pruebas unitarias y componentes
+        working-directory: frontend
+        run: npm test
       - name: Build
         working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+        run: npm run build
+      - name: Instalar navegador para Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Pruebas E2E
+        working-directory: frontend
+        run: npm run test:e2e
