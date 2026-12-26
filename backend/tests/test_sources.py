@@ -70,6 +70,12 @@ def test_parse_without_temperature_fails(cfg):
         )
 
 
+def test_parse_invalid_observation_date_fails(cfg):
+    text = "Oct 27, 2026 / 2026.13.40 1000 UTC\nTemperature: 32 F (0 C)\n"
+    with cfg.app_context(), pytest.raises(WeatherError, match="fecha inválida"):
+        noaa_metar_client.parse_decoded(text)
+
+
 def test_fetch_observation_rejects_bad_station(cfg):
     with cfg.app_context(), pytest.raises(WeatherError):
         noaa_metar_client.fetch_observation({"nombre": "X", "estacion": "../etc"})
@@ -126,3 +132,48 @@ def test_serialize_models_roundtrip(cfg, monkeypatch):
     data["dias"][0]["modelos"][0]["modelo"] = "inventado"
     with pytest.raises(WeatherError):
         serialize_models({**data, "stale": False})
+
+
+@pytest.mark.parametrize("invalid", ["missing_max", "non_finite", "duplicate"])
+def test_serialize_models_rejects_incomplete_or_invalid_entries(invalid):
+    payload = {
+        "localidad": "Viedma",
+        "modelos": [
+            {"id": "ecmwf", "nombre": "ECMWF"},
+            {"id": "gfs", "nombre": "GFS"},
+        ],
+        "dias": [{
+            "fecha": "2026-11-20",
+            "modelos": [
+                {"modelo": "ecmwf", "max": 18.0, "min": 9.0},
+                {"modelo": "gfs", "max": 17.0, "min": 8.0},
+            ],
+        }],
+        "stale": False,
+    }
+    entries = payload["dias"][0]["modelos"]
+    if invalid == "missing_max":
+        del entries[0]["max"]
+    elif invalid == "non_finite":
+        entries[0]["max"] = float("nan")
+    else:
+        entries.append(dict(entries[0]))
+
+    with pytest.raises(WeatherError):
+        serialize_models(payload)
+
+
+@pytest.mark.parametrize("invalid", ["missing_station", "missing_temperature", "invalid_optional"])
+def test_serialize_observation_rejects_incomplete_or_invalid_data(cfg, invalid):
+    with cfg.app_context():
+        payload = noaa_metar_client.parse_decoded(SAMPLE)
+        payload.update(localidad="Viedma", estacion="SAVV", stale=False)
+        if invalid == "missing_station":
+            del payload["estacion"]
+        elif invalid == "missing_temperature":
+            payload["temp"] = None
+        else:
+            payload["humedad"] = float("inf")
+
+        with pytest.raises(WeatherError):
+            serialize_observation(payload)

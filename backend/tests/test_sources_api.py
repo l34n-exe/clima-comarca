@@ -124,6 +124,23 @@ def test_observation_provider_failure_is_500(client, monkeypatch):
     assert res.get_json()["error"] == "No se pudo obtener la observación por ahora"
 
 
+def test_observation_invalid_payload_is_500(client, monkeypatch):
+    monkeypatch.setattr(
+        noaa_metar_client,
+        "fetch_observation",
+        lambda location: {
+            "localidad": location["nombre"],
+            "estacion": "SAVV",
+            "hora": "2026-11-20T14:00",
+            "hora_utc": "2026-11-20T17:00:00+00:00",
+            "temp": float("nan"),
+        },
+    )
+    response = client.get("/api/v1/observation/viedma")
+    assert response.status_code == 500
+    assert response.get_json()["error"] == "No se pudo obtener la observación por ahora"
+
+
 def test_observation_falls_back_to_stale(monkeypatch):
     # TTL 0: el dato guardado nunca es fresco, así que siempre intenta refrescar
     client = make_app(CACHE_TTL_OBSERVATION=0).test_client()

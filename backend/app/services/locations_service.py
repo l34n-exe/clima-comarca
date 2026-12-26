@@ -1,4 +1,5 @@
 import json
+import math
 import unicodedata
 from pathlib import Path
 
@@ -20,6 +21,19 @@ def all_locations():
 
 def get_location(slug):
     return next((location for location in all_locations() if location["slug"] == slug), None)
+
+
+def nearest(latitude, longitude):
+    latitude_radians = math.radians(latitude)
+    return min(
+        all_locations(),
+        key=lambda location: (
+            math.sin(math.radians(location["lat"] - latitude) / 2) ** 2
+            + math.cos(latitude_radians)
+            * math.cos(math.radians(location["lat"]))
+            * math.sin(math.radians(location["lon"] - longitude) / 2) ** 2
+        ),
+    )
 
 
 def search(query):

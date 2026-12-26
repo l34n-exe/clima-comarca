@@ -35,6 +35,7 @@
   let accuracy = $state(null);
   let errors = $state({});
   let loading = $state(false);
+  let modelsLoading = $state(false);
   let loadError = $state("");
   let reintentando = $state(false);
   let reintento = $state(0);
@@ -81,6 +82,7 @@
     observation = null;
     accuracy = null;
     errors = {};
+    modelsLoading = false;
     if (!location) {
       loading = false;
       return;
@@ -89,13 +91,12 @@
     // Se empieza a descargar el gráfico en paralelo con los datos, así está
     // listo cuando llegan. Si falla, el bloque {#await} de abajo lo informa.
     if (location.tipo === "playa") loadTideChart().catch(() => {});
-    const [w, f, t, mo, ob, ac] = await Promise.allSettled([
+    const [w, f, t, ob, ac] = await Promise.allSettled([
       getWeather(location.slug),
       getForecast(location.slug),
       location.tipo === "playa"
         ? getTides(location.slug)
         : Promise.resolve(null),
-      getModels(location.slug),
       location.observacion
         ? getObservation(location.slug)
         : Promise.resolve(null),
@@ -107,19 +108,32 @@
     weather = value(w);
     forecast = value(f);
     tides = value(t);
-    models = value(mo);
     observation = value(ob);
     accuracy = value(ac);
     errors = {
       weather: failure(w),
       forecast: failure(f),
       tides: failure(t),
-      models: failure(mo),
       observation: failure(ob),
       accuracy: failure(ac),
     };
     loading = false;
     reintentando = false;
+  }
+
+  async function loadModels(location) {
+    if (!location || modelsLoading) return;
+    const id = requestId;
+    modelsLoading = true;
+    errors = { ...errors, models: "" };
+    try {
+      const result = await getModels(location.slug);
+      if (id === requestId) models = result;
+    } catch (e) {
+      if (id === requestId) errors = { ...errors, models: e.message };
+    } finally {
+      if (id === requestId) modelsLoading = false;
+    }
   }
 
   onRetry((attempt) => {
@@ -234,9 +248,13 @@
       {/if}
       {#if models}
         <ModelSpread data={models} />
+      {:else if modelsLoading}
+        <p class="note" role="status">Cargando la comparación de modelos…</p>
       {:else if errors.models}
         <p class="error" role="alert">{errors.models}</p>
-        <button type="button" onclick={() => select(selected)}>Reintentar</button>
+        <button type="button" onclick={() => loadModels(selected)}>Reintentar comparación</button>
+      {:else}
+        <button type="button" onclick={() => loadModels(selected)}>Comparar modelos</button>
       {/if}
       <AlertPanel {weather} {forecast} {tides} />
     </section>

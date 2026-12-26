@@ -12,23 +12,32 @@ def serialize_models(payload):
             "nombre": require_text(model.get("nombre"), f"modelos.modelos[{index}].nombre"),
         })
     known = {model["id"] for model in models}
+    if len(models) < 2 or len(known) != len(models):
+        raise WeatherError("Respuesta inválida: se requieren al menos dos modelos distintos")
 
-    days = []
-    for index, day in enumerate(require_list(payload.get("dias"), "modelos.dias")):
+    days = require_list(payload.get("dias"), "modelos.dias")
+    if not days:
+        raise WeatherError("Respuesta inválida: modelos.dias no puede estar vacío")
+    result_days = []
+    for index, day in enumerate(days):
         day = require_mapping(day, f"modelos.dias[{index}]")
         entries = []
+        seen = set()
         for j, entry in enumerate(require_list(day.get("modelos"), f"modelos.dias[{index}].modelos")):
             label = f"modelos.dias[{index}].modelos[{j}]"
             entry = require_mapping(entry, label)
             model_id = require_text(entry.get("modelo"), f"{label}.modelo")
-            if model_id not in known:
-                raise WeatherError(f"Respuesta inválida: modelo desconocido ({model_id})")
+            if model_id not in known or model_id in seen:
+                raise WeatherError(f"Respuesta inválida: modelo desconocido o repetido ({model_id})")
+            seen.add(model_id)
             entries.append({
                 "modelo": model_id,
                 "max": require_number(entry.get("max"), f"{label}.max"),
                 "min": require_number(entry.get("min"), f"{label}.min"),
             })
-        days.append({
+        if len(entries) < 2:
+            raise WeatherError(f"Respuesta inválida: faltan modelos en modelos.dias[{index}]")
+        result_days.append({
             "fecha": require_text(day.get("fecha"), f"modelos.dias[{index}].fecha"),
             "modelos": entries,
         })
@@ -36,6 +45,6 @@ def serialize_models(payload):
     return {
         "localidad": require_text(payload.get("localidad"), "modelos.localidad"),
         "modelos": models,
-        "dias": days,
+        "dias": result_days,
         "stale": require_boolean(payload.get("stale"), "modelos.stale"),
     }

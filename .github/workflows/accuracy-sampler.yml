@@ -1,13 +1,7 @@
 name: accuracy-sampler
 
-# Una vez por hora llama a /api/v1/accuracy/viedma, que registra en Redis
-# una muestra de "estimación del modelo vs observación METAR" para esa
-# hora UTC. Así el historial de precisión crece aunque nadie visite la
-# app. El registro fusiona por hora, así que los delays típicos del cron
-# de GitHub no generan duplicados. Cuesta ~2 llamadas a proveedores por
-# hora (Open-Meteo y NOAA METAR), marginal contra sus límites. Ojo: si el
-# servicio de Render está dormido, el request lo despierta (~1 min) y la
-# muestra igual se registra.
+# Una vez por hora registra una muestra con un POST autenticado. El mismo
+# token debe estar configurado como secreto de GitHub y variable de Render.
 
 on:
   schedule:
@@ -23,6 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Registrar muestra de precision
-        # --max-time 120 cubre el cold start del servicio dormido (~12-60s);
-        # --retry reintenta timeouts/5xx para no registrar un run fallido
-        run: curl -fsS --max-time 120 --retry 2 --retry-all-errors --retry-delay 10 https://clima-comarca.onrender.com/api/v1/accuracy/viedma
+        env:
+          ACCURACY_SAMPLER_TOKEN: ${{ secrets.ACCURACY_SAMPLER_TOKEN }}
+        # --max-time 120 cubre el cold start; curl reintenta errores transitorios.
+        run: |
+          test -n "$ACCURACY_SAMPLER_TOKEN"
+          curl -fsS --max-time 120 --retry 2 --retry-delay 10 \
+            -H "Authorization: Bearer $ACCURACY_SAMPLER_TOKEN" \
+            -X POST https://clima-comarca.onrender.com/api/v1/accuracy/viedma/sample

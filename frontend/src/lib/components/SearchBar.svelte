@@ -1,4 +1,6 @@
 <script>
+  import { getNearestLocation } from '../api/client.js';
+
   let { locations, selectedSlug, onselect } = $props();
   let query = $state('');
   let locating = $state(false);
@@ -6,16 +8,6 @@
 
   const norm = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   let matches = $derived(locations.filter((l) => norm(l.nombre).includes(norm(query))));
-
-  const distance = (lat1, lon1, lat2, lon2) => {
-    const radians = (degrees) => (degrees * Math.PI) / 180;
-    const dLat = radians(lat2 - lat1);
-    const dLon = radians(lon2 - lon1);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2;
-    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  };
 
   async function selectNearest() {
     locationError = '';
@@ -34,20 +26,16 @@
         }),
       );
       const { latitude, longitude } = position.coords;
-      const nearest = locations.reduce((closest, location) =>
-        distance(latitude, longitude, location.lat, location.lon) <
-        distance(latitude, longitude, closest.lat, closest.lon)
-          ? location
-          : closest,
-      );
+      const nearest = await getNearestLocation(latitude, longitude);
       onselect(nearest);
     } catch (error) {
-      locationError =
-        error.code === 1
-          ? 'No se autorizó el acceso a la ubicación.'
-          : error.code === 3
-            ? 'La ubicación tardó demasiado. Intentá nuevamente.'
-            : 'No se pudo determinar tu ubicación.';
+      locationError = error.code === 1
+        ? 'No se autorizó el acceso a la ubicación.'
+        : error.code === 3
+          ? 'La ubicación tardó demasiado. Intentá nuevamente.'
+          : error.code
+            ? 'No se pudo determinar tu ubicación.'
+            : error.message || 'No se pudo determinar la localidad más cercana.';
     } finally {
       locating = false;
     }

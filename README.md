@@ -46,12 +46,14 @@ Compose espera a que Redis y la API estén saludables antes de iniciar los servi
 | Método | Ruta                             | Descripción                                        |
 | ------ | -------------------------------- | -------------------------------------------------- |
 | GET    | `/api/v1/locations?q=`           | Lista o busca localidades                          |
+| POST   | `/api/v1/locations/nearest`        | Localidad más cercana a coordenadas válidas    |
 | GET    | `/api/v1/weather/<slug>`         | Clima actual                                       |
 | GET    | `/api/v1/forecast/<slug>`        | Pronóstico a 7 días                                |
 | GET    | `/api/v1/tides/<slug>`           | Pleamares, bajamares y serie horaria (solo playas) |
 | GET    | `/api/v1/models/<slug>`          | Comparación de temperaturas entre modelos          |
 | GET    | `/api/v1/observation/<slug>`     | Observación METAR/NOAA de una estación             |
 | GET    | `/api/v1/accuracy/<slug>?dias=7` | Error promedio del modelo vs. observación METAR    |
+| POST   | `/api/v1/accuracy/<slug>/sample` | Registra una muestra; requiere token interno       |
 | GET    | `/api/v1/health`                 | Estado de Flask y Redis                            |
 
 La API limita a 120 peticiones por minuto por IP real del cliente (nginx la resuelve con `realip`, saltando Cloudflare y la red interna de Render) y registra cada request con un `X-Request-ID`.
@@ -75,13 +77,17 @@ El frontend nunca habla directo con los proveedores: todo pasa por la API, que v
 - **Redis como caché**: las APIs externas tienen límites y latencia; cachear por tipo de dato (clima actual 10 min, pronóstico 1 h, mareas 6 h) hace la app rápida y amable con los proveedores. El dato viejo se guarda `CACHE_STALE_EXTRA` (24 h) como respaldo.
 - **`stale` explícito**: cuando el proveedor falla y se sirve un dato viejo, la respuesta lo marca con `stale: true` y la UI lo indica. Es preferible mostrar información vencida y señalada que un error vacío.
 - **Candado anti-stampede**: al vencer una clave, un `SET NX EX` en Redis hace que un solo request salga a buscar el dato; el resto espera y lee el caché.
+- **Localidad cercana en backend**: el navegador envía las coordenadas autorizadas por la persona como JSON en `POST /locations/nearest`; el backend valida rangos y calcula la distancia sin guardarlas.
+- **CSP en nginx**: scripts, conexiones, imágenes y fuentes se limitan al mismo origen; los estilos inline siguen permitidos porque los gráficos usan atributos de estilo dinámicos.
 - **Proveedor de respaldo**: si Open-Meteo falla (rate limit, caída), el clima actual y el pronóstico se piden a MET Norway (yr.no). Un 429 no se reintenta (reintentar contra un limitador empeora el bloqueo), así que el respaldo toma el control de inmediato. El respaldo no tiene comparación de modelos, probabilidad de lluvia oficial ni ráfagas: la probabilidad se estima por la precipitación prevista y las ráfagas quedan en `null` (la UI las oculta). Cada respuesta indica su `fuente` y el pie de página la muestra. Si ambos proveedores fallan, se sirve el último dato cacheado marcado como `stale`.
 - **Mareas como estimación**: salen del modelo marino global de Open-Meteo, no de tablas locales (ver [Sobre las mareas](#sobre-las-mareas)).
 - **Precisión medida, no prometida**: en vez de decir "el modelo es bueno", la app compara contra la observación METAR real y muestra el error promedio de los últimos días (ver [Sobre la precisión del modelo](#sobre-la-precisión-del-modelo)).
 
 ## Sobre la precisión del modelo
 
-Cada vez que se consulta `/api/v1/accuracy/<slug>` (la app lo hace junto con el resto de los datos), el backend guarda en Redis una muestra por hora UTC: la temperatura estimada por el proveedor activo y la observada por el METAR de la estación. Repetir la consulta dentro de la misma hora fusiona el registro en vez de duplicarlo.
+`GET /api/v1/accuracy/<slug>` solo devuelve estadísticas y no consulta proveedores ni modifica Redis. El workflow programado `accuracy-sampler` ejecuta un `POST /api/v1/accuracy/<slug>/sample` autenticado para guardar una muestra por hora UTC: la temperatura estimada por Open-Meteo y la observada por el METAR de la estación. La fusión por hora evita duplicados.
+
+Para habilitar el muestreo, configura el mismo token aleatorio de al menos 32 caracteres como variable `ACCURACY_SAMPLER_TOKEN` en Render y como secreto `ACCURACY_SAMPLER_TOKEN` en GitHub Actions. Sin el secreto, el workflow falla explícitamente y el muestreo no queda expuesto a visitantes.
 
 - Solo se registran estimaciones de Open-Meteo: si el respaldo MET Norway está respondiendo, la muestra guarda la observación pero no la estimación, para no mezclar dos modelos en el promedio.
 - Los datos viejos se descartan solos al leer: el hash tiene TTL y las estadísticas (`?dias=`, hasta 30) solo usan los últimos días pedidos.
@@ -115,6 +121,7 @@ Variables de entorno configurables en `.env` (ver `.env.example`):
 | `METAR_URL`               | Endpoint METAR decodificado; debe contener `{station}`        | `https://tgftp.nws.noaa.gov/.../decoded/{station}.TXT` |
 | `OBSERVATION_MAX_AGE_MIN` | Antigüedad máxima aceptable de la observación (min)           | `180`                                                  |
 | `RATE_LIMIT_STORAGE_URI`  | Storage del límite de peticiones; vacío = memoria por proceso | —                                                      |
+| `ACCURACY_SAMPLER_TOKEN`  | Bearer token del workflow que registra muestras de precisión | — (muestreo deshabilitado)                              |
 
 Los TTL pueden ser cero para desactivar la frescura del caché, pero no negativos. `RATE_LIMIT_STORAGE_URI` con una URL `redis://` comparte el límite entre todos los workers (en Render se setea solo desde la Key Value).
 
@@ -134,6 +141,8 @@ npm run test:e2e
 
 Los tests del backend usan `fakeredis` y clientes simulados. Las pruebas Vitest verifican utilidades y componentes aislados; Playwright prueba el flujo principal con respuestas API simuladas. Ninguna suite necesita Docker ni acceso a proveedores externos.
 
+El workflow de CI ejecuta `pytest -q` (incluye validación del catálogo geográfico y límites de solicitudes), `npm test` y `npm run test:e2e`; los nuevos casos se incorporan a esos comandos.
+
 ## Publicar
 
 ### Render (plan gratis)
@@ -142,7 +151,8 @@ Los tests del backend usan `fakeredis` y clientes simulados. Las pruebas Vitest 
 
 1. Subí el repo a GitHub.
 2. En Render: **New → Blueprint** y elegí el repo. Detecta 2 servicios: un web service único (nginx + Flask en el mismo contenedor) y la Key Value de Redis.
-3. Esperá el deploy (~5-10 min la primera vez) y entrá a `https://clima-comarca.onrender.com`.
+3. Generá un token (por ejemplo, `openssl rand -hex 32`) y configura el mismo valor como `ACCURACY_SAMPLER_TOKEN` en el entorno de Render y como secreto homónimo del repositorio de GitHub.
+4. Esperá el deploy (~5-10 min la primera vez) y entrá a `https://clima-comarca.onrender.com`.
 
 Se usa la variante de **contenedor único** (el `Dockerfile` de la raíz: nginx + gunicorn adentro, `/api` por `127.0.0.1`): un solo servicio free entra en las 750 horas mensuales del plan gratis, dos servicios despiertos no. Además hay un solo "despertar" en vez de la espera encadenada frontend→backend, y el frontend reintenta automáticamente durante ~2.5 minutos mientras tanto.
 
@@ -173,7 +183,7 @@ docker build -t clima-comarca . && docker run -p 8080:8080 --env-file .env clima
   - La Key Value gratuita guarda los datos solo en memoria: se pierden en cada reinicio de la instancia, que Render puede hacer en cualquier momento. El caché se regenera solo, pero el historial de precisión puede volver a empezar de cero sin aviso.
 - **Keep-awake opcional**: depende de un servicio externo y de sus cron (ver [Publicar](#render-plan-gratis)). Es comodidad, no garantía.
 - **Precisión**: mide la temperatura actual vs. METAR, no el pronóstico con anticipación. Si el cron `accuracy-sampler` falla o el repo queda 60 días sin actividad, el historial deja de crecer hasta que vuelva a correr.
-- **GET con efecto**: `/api/v1/accuracy/<slug>` escribe una muestra en Redis cada vez que se consulta; cualquier visita o robot puede dispararlo. La fusión por hora limita el efecto, pero la versión limpia sería un POST autenticado; no se implementó porque el dato es de bajo riesgo.
+- **Muestreo de precisión**: depende del workflow de GitHub Actions y de que el mismo secreto `ACCURACY_SAMPLER_TOKEN` esté configurado en GitHub y Render. `GET /accuracy` es de solo lectura; el endpoint de muestreo rechaza requests sin autenticación.
 - **Mareas**: estimación del modelo marino global (~8 km), no tablas oficiales; en comparaciones puntuales los horarios difirieron en alrededor de una hora y las alturas no coinciden con las tablas. No sirve para navegar.
 - **Respaldo MET Norway**: sin ráfagas, sin comparación de modelos y con probabilidad de lluvia estimada; el pie de página avisa cuándo está activo.
 - **Rate limit**: 120 req/min por IP; si se supera, la API responde 429 y el frontend muestra el error hasta que se libera la ventana.

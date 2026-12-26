@@ -1,3 +1,5 @@
+import hmac
+
 from flask import current_app, jsonify, request # type: ignore
 
 from ...core.exceptions import WeatherError
@@ -52,7 +54,27 @@ def accuracy(slug):
     days = request.args.get("dias", 7, type=int)
     days = min(max(days or 7, 1), 30)
     try:
-        accuracy_service.record_in_background(current_app._get_current_object(), location)
         return jsonify(serialize_accuracy(accuracy_service.stats(location, days)))
     except WeatherError:
         return jsonify({"error": "No se pudo calcular la precisión por ahora"}), 500
+
+
+@api_bp.post("/accuracy/<slug>/sample")
+def sample_accuracy(slug):
+    token = current_app.config["ACCURACY_SAMPLER_TOKEN"]
+    authorization = request.headers.get("Authorization", "")
+    expected = f"Bearer {token}".encode("utf-8")
+    if not token or not hmac.compare_digest(authorization.encode("utf-8"), expected):
+        return jsonify({"error": "No autorizado"}), 401
+
+    location = locations_service.get_location(slug)
+    if location is None:
+        return jsonify({"error": "Localidad no encontrada"}), 404
+    if not location.get("estacion"):
+        return jsonify({"error": "Esta localidad no tiene estación de observación"}), 404
+
+    try:
+        registered = accuracy_service.record(location)
+        return jsonify({"localidad": location["nombre"], "registrada": registered})
+    except WeatherError:
+        return jsonify({"error": "No se pudo registrar la precisión por ahora"}), 500

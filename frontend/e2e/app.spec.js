@@ -47,7 +47,8 @@ test.beforeEach(async ({ page }) => {
     const path = url.pathname;
     let body = {};
 
-    if (path.endsWith('/locations')) body = locations;
+    if (path.endsWith('/locations/nearest')) body = locations[0];
+    else if (path.endsWith('/locations')) body = locations;
     else if (path.includes('/weather/')) body = weather;
     else if (path.includes('/forecast/')) body = forecast;
     else if (path.includes('/models/')) body = { localidad: 'Viedma', modelos: [], fuente: 'open-meteo' };
@@ -76,6 +77,16 @@ test('loads the initial location and can change it', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Mareas' })).toBeVisible();
 });
 
+test('selects the nearest location through the backend API', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: -40.8135, longitude: -62.9967 });
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Elegir localidad más cercana' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Viedma' })).toBeVisible();
+});
+
 test('shows provider error and retry action', async ({ page }) => {
   await page.route('**/api/v1/weather/viedma', async (route) => {
     await route.fulfill({
@@ -89,4 +100,34 @@ test('shows provider error and retry action', async ({ page }) => {
 
   await expect(page.getByRole('alert')).toContainText('No se pudo obtener el clima');
   await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+});
+
+test('loads model comparison on demand and retries only that request', async ({ page }) => {
+  let modelsRequests = 0;
+  let weatherRequests = 0;
+  let forecastRequests = 0;
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/v1/models/viedma') modelsRequests += 1;
+    if (path === '/api/v1/weather/viedma') weatherRequests += 1;
+    if (path === '/api/v1/forecast/viedma') forecastRequests += 1;
+  });
+  await page.route('**/api/v1/models/viedma', async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'No se pudo obtener la comparación de modelos por ahora' }),
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Viedma' })).toBeVisible();
+  expect(modelsRequests).toBe(0);
+
+  await page.getByRole('button', { name: 'Comparar modelos' }).click();
+  await expect(page.getByRole('alert')).toContainText('No se pudo obtener la comparación');
+  await page.getByRole('button', { name: 'Reintentar comparación' }).click();
+  await expect.poll(() => modelsRequests).toBe(2);
+  expect(weatherRequests).toBe(1);
+  expect(forecastRequests).toBe(1);
 });

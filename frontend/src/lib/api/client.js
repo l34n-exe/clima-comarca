@@ -26,14 +26,17 @@ export const onRetry = (fn) => {
 };
 
 // Todas las llamadas pasan por acá: un solo lugar para manejar errores
-async function get(path) {
+async function request(path, options = {}) {
   const deadline = Date.now() + RETRY_BUDGET_MS;
   let lastError = null;
   let attempt = 0;
   for (;;) {
     let res;
     try {
-      res = await fetch(BASE + path, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await fetch(BASE + path, {
+        ...options,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
     } catch {
       lastError = new Error('Sin respuesta del servidor.');
     }
@@ -51,10 +54,16 @@ async function get(path) {
   }
 }
 
-export const getLocations = () => get('/locations');
-export const getWeather = (slug) => get(`/weather/${slug}`);
-export const getForecast = (slug) => get(`/forecast/${slug}`);
-export const getTides = (slug) => get(`/tides/${slug}`);
-export const getModels = (slug) => get(`/models/${slug}`);
-export const getObservation = (slug) => get(`/observation/${slug}`);
-export const getAccuracy = (slug) => get(`/accuracy/${slug}`);
+export const getLocations = () => request('/locations');
+export const getNearestLocation = (latitude, longitude) =>
+  request('/locations/nearest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lat: latitude, lon: longitude }),
+  });
+export const getWeather = (slug) => request(`/weather/${slug}`);
+export const getForecast = (slug) => request(`/forecast/${slug}`);
+export const getTides = (slug) => request(`/tides/${slug}`);
+export const getModels = (slug) => request(`/models/${slug}`);
+export const getObservation = (slug) => request(`/observation/${slug}`);
+export const getAccuracy = (slug) => request(`/accuracy/${slug}`);

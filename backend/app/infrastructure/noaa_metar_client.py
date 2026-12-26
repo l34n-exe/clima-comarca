@@ -23,7 +23,10 @@ def parse_decoded(text):
     temp = _TEMP.search(text)
     if not when or not temp:
         raise WeatherError("Respuesta inesperada: la observación no tiene hora o temperatura")
-    observed = datetime(*(int(part) for part in when.groups()), tzinfo=timezone.utc)
+    try:
+        observed = datetime(*(int(part) for part in when.groups()), tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise WeatherError("Respuesta inesperada: la observación tiene una fecha inválida") from exc
 
     wind_dir = wind_kmh = None
     wind = _WIND.search(text)

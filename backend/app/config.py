@@ -39,6 +39,7 @@ class Config:
         "https://tgftp.nws.noaa.gov/data/observations/metar/decoded/{station}.TXT",
     )
     OBSERVATION_MAX_AGE_MIN = _integer_env("OBSERVATION_MAX_AGE_MIN", 180)
+    ACCURACY_SAMPLER_TOKEN = os.getenv("ACCURACY_SAMPLER_TOKEN", "")
     # Storage del rate limit: "memory://" (default, por proceso) o una URL
     # redis:// para compartir el límite entre todos los workers
     RATE_LIMIT_STORAGE_URI = os.getenv("RATE_LIMIT_STORAGE_URI") or None

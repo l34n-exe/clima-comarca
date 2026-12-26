@@ -1,8 +1,11 @@
+import json
+
 import pytest  # pyright: ignore[reportMissingImports]
 from datetime import datetime, timedelta, timezone
 
 from app.core.exceptions import WeatherError
 from app.services import accuracy_service, weather_service
+from tests.conftest import make_app
 
 VIEDMA = {"slug": "viedma", "nombre": "Viedma", "lat": -40.8, "lon": -62.9, "estacion": "SAVV"}
 PLAYA = {"slug": "el-condor", "nombre": "El Cóndor", "lat": -41.0, "lon": -62.8, "tipo": "playa"}
@@ -35,8 +38,6 @@ def test_record_stores_estimate_and_observation(app, monkeypatch):
         assert accuracy_service.record(VIEDMA) is True
         raw = app.extensions["redis"].hgetall("accuracy:viedma")
     assert len(raw) == 1
-    import json
-
     entry = json.loads(next(iter(raw.values())))
     assert entry == {"e": 17.0, "o": 15.0}
 
@@ -52,17 +53,15 @@ def test_record_keeps_existing_fields(app, monkeypatch):
     with app.app_context():
         assert accuracy_service.record(VIEDMA) is True
         first = app.extensions["redis"].hgetall("accuracy:viedma")
+        assert json.loads(next(iter(first.values()))) == {"e": 17.0, "o": None}
 
         monkeypatch.setattr(weather_service, "get_observation", lambda loc: obs_payload())
         monkeypatch.setattr(weather_service, "get_current", boom)
         assert accuracy_service.record(VIEDMA) is True
         raw = app.extensions["redis"].hgetall("accuracy:viedma")
     assert len(raw) == 1  # mismo bucket horario: se fusiona, no duplica
-    import json
-
     entry = json.loads(next(iter(raw.values())))
     assert entry["e"] == 17.0 and entry["o"] == 15.0
-    assert first != raw or True  # sanity: el hash existe
 
 
 def test_record_skips_fallback_source(app, monkeypatch):
@@ -76,8 +75,6 @@ def test_record_skips_fallback_source(app, monkeypatch):
     with app.app_context():
         assert accuracy_service.record(VIEDMA) is True  # guarda solo la obs
         raw = app.extensions["redis"].hgetall("accuracy:viedma")
-    import json
-
     entry = json.loads(next(iter(raw.values())))
     assert entry["e"] is None and entry["o"] == 15.0
 
@@ -88,7 +85,6 @@ def test_record_skips_stale_data(app, monkeypatch):
         "get_current",
         lambda loc: {**current_payload(), "stale": True},
     )
-    monkeypatch.setattr(weather_service, "get_observation", lambda loc: obs_payload())
     monkeypatch.setattr(
         weather_service,
         "get_observation",
@@ -106,15 +102,11 @@ def test_record_skips_old_observation(app, monkeypatch):
     with app.app_context():
         assert accuracy_service.record(VIEDMA) is True  # guarda la estimación sola
         raw = app.extensions["redis"].hgetall("accuracy:viedma")
-    import json
-
     entry = json.loads(next(iter(raw.values())))
     assert entry["e"] == 17.0 and entry["o"] is None
 
 
 def test_stats_computes_errors(app):
-    import json
-
     now = datetime.now(timezone.utc)
     entries = {}
     for i, (est, obs) in enumerate([(18.0, 16.0), (14.0, 15.0), (20.0, 19.0)]):
@@ -146,39 +138,66 @@ def test_stats_empty(app):
     assert stats["por_dia"] == []
 
 
-@pytest.fixture
-def sync_record(monkeypatch):
-    """El endpoint graba en background; en tests lo hacemos síncrono."""
-
-    def sync(app, location):
-        with app.app_context():
-            accuracy_service.record(location)
-
-    monkeypatch.setattr(accuracy_service, "record_in_background", sync)
-
-
-def test_accuracy_endpoint(client, monkeypatch, sync_record):
-    monkeypatch.setattr(weather_service, "get_current", lambda loc: current_payload())
-    monkeypatch.setattr(weather_service, "get_observation", lambda loc: obs_payload())
+def test_accuracy_endpoint_is_read_only(client, monkeypatch):
+    monkeypatch.setattr(
+        accuracy_service, "record", lambda location: pytest.fail("GET no debe muestrear")
+    )
     res = client.get("/api/v1/accuracy/viedma")
     assert res.status_code == 200
     body = res.get_json()
     assert body["localidad"] == "Viedma"
-    assert body["muestras"] == 1
-    assert body["error_promedio_c"] == 2.0
+    assert body["muestras"] == 0
+    assert body["error_promedio_c"] is None
     assert body["stale"] is False
 
 
-def test_accuracy_endpoint_unknown_and_no_station(client, monkeypatch, sync_record):
-    monkeypatch.setattr(weather_service, "get_current", lambda loc: current_payload())
-    monkeypatch.setattr(weather_service, "get_observation", lambda loc: obs_payload())
+def test_accuracy_sample_requires_authentication(client, monkeypatch):
+    monkeypatch.setattr(
+        accuracy_service, "record", lambda location: pytest.fail("No debe muestrear sin auth")
+    )
+    res = client.post("/api/v1/accuracy/viedma/sample")
+    assert res.status_code == 401
+
+
+def test_accuracy_sample_rejects_wrong_token(monkeypatch):
+    client = make_app(ACCURACY_SAMPLER_TOKEN="a-test-token-with-enough-randomness").test_client()
+    res = client.post(
+        "/api/v1/accuracy/viedma/sample",
+        headers={"Authorization": "Bearer wrong-token"},
+    )
+    assert res.status_code == 401
+
+
+def test_accuracy_sample_records_synchronously(monkeypatch):
+    client = make_app(ACCURACY_SAMPLER_TOKEN="a-test-token-with-enough-randomness").test_client()
+    calls = []
+    monkeypatch.setattr(
+        accuracy_service,
+        "record",
+        lambda location: calls.append(location["slug"]) or True,
+    )
+    res = client.post(
+        "/api/v1/accuracy/viedma/sample",
+        headers={"Authorization": "Bearer a-test-token-with-enough-randomness"},
+    )
+    assert res.status_code == 200
+    assert res.get_json() == {"localidad": "Viedma", "registrada": True}
+    assert calls == ["viedma"]
+
+
+def test_accuracy_endpoint_unknown_and_no_station(client):
     assert client.get("/api/v1/accuracy/no-existe").status_code == 404
     assert client.get("/api/v1/accuracy/el-condor").status_code == 404
 
 
-def test_accuracy_endpoint_days_param(client, monkeypatch, sync_record):
-    monkeypatch.setattr(weather_service, "get_current", lambda loc: current_payload())
-    monkeypatch.setattr(weather_service, "get_observation", lambda loc: obs_payload())
+def test_accuracy_sample_unknown_and_no_station(monkeypatch):
+    client = make_app(ACCURACY_SAMPLER_TOKEN="a-test-token-with-enough-randomness").test_client()
+    headers = {"Authorization": "Bearer a-test-token-with-enough-randomness"}
+    assert client.post("/api/v1/accuracy/no-existe/sample", headers=headers).status_code == 404
+    assert client.post("/api/v1/accuracy/el-condor/sample", headers=headers).status_code == 404
+
+
+def test_accuracy_endpoint_days_param(client):
     res = client.get("/api/v1/accuracy/viedma?dias=30")
     assert res.status_code == 200
     assert res.get_json()["dias"] == 30
