@@ -114,9 +114,13 @@ test('loads model comparison on demand and retries only that request', async ({ 
   });
   await page.route('**/api/v1/models/viedma', async (route) => {
     await route.fulfill({
-      status: 500,
+      status: 429,
       contentType: 'application/json',
-      body: JSON.stringify({ error: 'No se pudo obtener la comparación de modelos por ahora' }),
+      headers: { 'Retry-After': '120' },
+      body: JSON.stringify({
+        code: 'provider_rate_limited',
+        error: 'El proveedor está limitando temporalmente las consultas',
+      }),
     });
   });
 
@@ -125,9 +129,42 @@ test('loads model comparison on demand and retries only that request', async ({ 
   expect(modelsRequests).toBe(0);
 
   await page.getByRole('button', { name: 'Comparar modelos' }).click();
-  await expect(page.getByRole('alert')).toContainText('No se pudo obtener la comparación');
+  await expect(page.getByRole('alert')).toContainText(
+    'Open-Meteo está limitando temporalmente las consultas',
+  );
+  await expect.poll(() => modelsRequests).toBe(1);
   await page.getByRole('button', { name: 'Reintentar comparación' }).click();
   await expect.poll(() => modelsRequests).toBe(2);
   expect(weatherRequests).toBe(1);
   expect(forecastRequests).toBe(1);
+});
+
+test('labels stale model data with its saved time', async ({ page }) => {
+  await page.route('**/api/v1/models/viedma', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        localidad: 'Viedma',
+        modelos: [
+          { id: 'ecmwf_ifs025', nombre: 'ECMWF' },
+          { id: 'gfs_global', nombre: 'GFS (NOAA)' },
+        ],
+        dias: [{
+          fecha: '2026-12-26',
+          modelos: [
+            { modelo: 'ecmwf_ifs025', max: 24, min: 16 },
+            { modelo: 'gfs_global', max: 23, min: 15 },
+          ],
+        }],
+        stale: true,
+        actualizado_en: '2026-12-26T15:00:00+00:00',
+      }),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Comparar modelos' }).click();
+
+  await expect(page.getByText(/Se muestran datos guardados el/)).toBeVisible();
 });

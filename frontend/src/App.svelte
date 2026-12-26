@@ -130,7 +130,15 @@
       const result = await getModels(location.slug);
       if (id === requestId) models = result;
     } catch (e) {
-      if (id === requestId) errors = { ...errors, models: e.message };
+      if (id === requestId) {
+        errors = {
+          ...errors,
+          models:
+            e.code === "provider_rate_limited"
+              ? "Open-Meteo está limitando temporalmente las consultas. La comparación no está disponible; el clima y el pronóstico siguen funcionando. Probá de nuevo en unos minutos."
+              : e.message,
+        };
+      }
     } finally {
       if (id === requestId) modelsLoading = false;
     }

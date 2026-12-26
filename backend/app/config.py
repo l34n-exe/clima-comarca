@@ -16,6 +16,7 @@ class Config:
     # Cuánto tiempo (en segundos) un dato se considera fresco
     CACHE_TTL_CURRENT = _integer_env("CACHE_TTL_CURRENT", 600)
     CACHE_TTL_FORECAST = _integer_env("CACHE_TTL_FORECAST", 3600)
+    CACHE_TTL_MODELS = _integer_env("CACHE_TTL_MODELS", 21600)
     # Las mareas se calculan por modelo y cambian poco: se cachean más tiempo
     CACHE_TTL_TIDES = _integer_env("CACHE_TTL_TIDES", 21600)
     CACHE_TTL_OBSERVATION = _integer_env("CACHE_TTL_OBSERVATION", 600)
@@ -54,6 +55,7 @@ class Config:
         for name in (
             "CACHE_TTL_CURRENT",
             "CACHE_TTL_FORECAST",
+            "CACHE_TTL_MODELS",
             "CACHE_TTL_TIDES",
             "CACHE_TTL_OBSERVATION",
             "CACHE_STALE_EXTRA",

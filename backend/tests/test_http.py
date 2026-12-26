@@ -1,14 +1,15 @@
 import pytest  # pyright: ignore[reportMissingImports]
 import requests  # pyright: ignore[reportMissingImports]
 
-from app.core.exceptions import WeatherError
+from app.core.exceptions import ProviderRateLimitError, WeatherError
 from app.infrastructure import http
 
 
 class FakeResponse:
-    def __init__(self, status=200, payload=None):
+    def __init__(self, status=200, payload=None, headers=None):
         self.status_code = status
         self._payload = payload or {}
+        self.headers = headers or {}
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -53,13 +54,14 @@ def test_get_does_not_retry_on_429(app, monkeypatch):
 
     def fake_get(url, params=None, timeout=None, headers=None):
         calls.append(1)
-        return FakeResponse(429)
+        return FakeResponse(429, headers={"Retry-After": "120"})
 
     monkeypatch.setattr(http.requests, "get", fake_get)
     monkeypatch.setattr(http.time, "sleep", lambda seconds: None)
-    with app.app_context(), pytest.raises(WeatherError):
+    with app.app_context(), pytest.raises(ProviderRateLimitError) as error:
         http.get("http://proveedor")
     assert len(calls) == 1
+    assert error.value.retry_after == "120"
 
 
 def test_get_gives_up_after_retries(app, monkeypatch):

@@ -16,6 +16,7 @@ def test_cors_origins_are_trimmed():
     [
         ("CACHE_TTL_CURRENT", -1, "no puede ser negativo"),
         ("CACHE_TTL_FORECAST", "1.5", "debe ser un número entero"),
+        ("CACHE_TTL_MODELS", -1, "no puede ser negativo"),
         ("HTTP_TIMEOUT", 0, "debe ser mayor que cero"),
         ("CORS_ORIGINS", ["https://ok.example", None], "debe ser texto"),
     ],

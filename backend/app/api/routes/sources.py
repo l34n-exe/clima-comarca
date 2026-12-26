@@ -2,12 +2,22 @@ import hmac
 
 from flask import current_app, jsonify, request # type: ignore
 
-from ...core.exceptions import WeatherError
+from ...core.exceptions import ProviderRateLimitError, WeatherError
 from ...services import accuracy_service, locations_service, weather_service
 from ..schemas.accuracy_schema import serialize_accuracy
 from ..schemas.models_schema import serialize_models
 from ..schemas.observation_schema import serialize_observation
 from .. import api_bp
+
+
+def _rate_limited_response(error):
+    response = jsonify({
+        "code": "provider_rate_limited",
+        "error": "El proveedor está limitando temporalmente las consultas",
+    })
+    if error.retry_after:
+        response.headers["Retry-After"] = error.retry_after
+    return response, 429
 
 
 def _respond(slug, getter, serializer, error_message, needs_station=False):
@@ -18,6 +28,8 @@ def _respond(slug, getter, serializer, error_message, needs_station=False):
         return jsonify({"error": "Esta localidad no tiene estación de observación"}), 404
     try:
         return jsonify(serializer(getter(location)))
+    except ProviderRateLimitError as error:
+        return _rate_limited_response(error)
     except WeatherError:
         # 500 y no 502: ver comentario en routes/weather.py
         return jsonify({"error": error_message}), 500
@@ -55,6 +67,8 @@ def accuracy(slug):
     days = min(max(days or 7, 1), 30)
     try:
         return jsonify(serialize_accuracy(accuracy_service.stats(location, days)))
+    except ProviderRateLimitError as error:
+        return _rate_limited_response(error)
     except WeatherError:
         return jsonify({"error": "No se pudo calcular la precisión por ahora"}), 500
 
@@ -76,5 +90,7 @@ def sample_accuracy(slug):
     try:
         registered = accuracy_service.record(location)
         return jsonify({"localidad": location["nombre"], "registrada": registered})
+    except ProviderRateLimitError as error:
+        return _rate_limited_response(error)
     except WeatherError:
         return jsonify({"error": "No se pudo registrar la precisión por ahora"}), 500

@@ -10,6 +10,12 @@
   };
   const span = ([lo, hi]) =>
     Math.round(lo) === Math.round(hi) ? `${num(lo, 0)} °C` : `${num(lo, 0)} a ${num(hi, 0)} °C`;
+  const formatUpdatedAt = (value) =>
+    new Date(value).toLocaleString("es-AR", {
+      timeZone: "America/Argentina/Buenos_Aires",
+      dateStyle: "short",
+      timeStyle: "short",
+    });
 </script>
 
 {#if today}
@@ -22,10 +28,16 @@
       <li><span>{names[m.modelo]}</span> <span>{num(m.max, 0)}° / {num(m.min, 0)}°</span></li>
     {/each}
   </ul>
-  {#if data.stale}
-    <p class="note">No se pudo actualizar. Estos datos son de la última consulta exitosa.</p>
-  {/if}
 </details>
+{#if data.stale}
+  <p class="note">
+    No se pudo actualizar. {#if data.actualizado_en}
+      Se muestran datos guardados el {formatUpdatedAt(data.actualizado_en)}.
+    {:else}
+      Se muestran datos de la última consulta exitosa.
+    {/if}
+  </p>
+{/if}
 {/if}
 
 <style>

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from app.core.exceptions import WeatherError
+from app.core.exceptions import ProviderRateLimitError, WeatherError
 from app.infrastructure import noaa_metar_client, open_meteo_client
 from tests.conftest import make_app
 
@@ -77,6 +77,40 @@ def test_models_provider_failure_is_500(client, monkeypatch):
     res = client.get("/api/v1/models/viedma")
     assert res.status_code == 500
     assert res.get_json()["error"] == "No se pudo obtener la comparación de modelos por ahora"
+
+
+def test_models_rate_limit_without_cache_returns_retry_after(client, monkeypatch):
+    def rate_limited(location):
+        raise ProviderRateLimitError("Open-Meteo devolvió 429", retry_after="120")
+
+    monkeypatch.setattr(open_meteo_client, "fetch_models", rate_limited)
+    response = client.get("/api/v1/models/viedma")
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "120"
+    assert response.get_json() == {
+        "code": "provider_rate_limited",
+        "error": "El proveedor está limitando temporalmente las consultas",
+    }
+
+
+def test_models_rate_limit_uses_stale_cache(monkeypatch):
+    client = make_app(CACHE_TTL_MODELS=0).test_client()
+    monkeypatch.setattr(
+        open_meteo_client, "fetch_models", lambda location: dict(MODELS_PAYLOAD)
+    )
+    first = client.get("/api/v1/models/viedma")
+    assert first.status_code == 200
+
+    def rate_limited(location):
+        raise ProviderRateLimitError("Open-Meteo devolvió 429")
+
+    monkeypatch.setattr(open_meteo_client, "fetch_models", rate_limited)
+    response = client.get("/api/v1/models/viedma")
+
+    assert response.status_code == 200
+    assert response.get_json()["stale"] is True
+    assert response.get_json()["actualizado_en"]
 
 
 def test_models_invalid_payload_is_500(client, monkeypatch):

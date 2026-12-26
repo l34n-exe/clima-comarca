@@ -44,6 +44,8 @@ async function request(path, options = {}) {
       const body = await res.json().catch(() => ({}));
       if (res.ok) return body;
       lastError = new Error(body.error || 'El servidor devolvió un error.');
+      if (body.code) lastError.code = body.code;
+      if (body.code === 'provider_rate_limited') throw lastError;
       if (!RETRYABLE.has(res.status)) throw lastError;
     }
     const delay = retryDelay();

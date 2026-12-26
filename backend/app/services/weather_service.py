@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timezone
 
 from flask import current_app # type: ignore
 
@@ -21,12 +22,23 @@ def _fresh(envelope, ttl):
     return envelope and time.time() - envelope["saved_at"] < ttl
 
 
+def _cache_response(envelope, stale):
+    updated_at = datetime.fromtimestamp(
+        envelope["saved_at"], timezone.utc
+    ).isoformat(timespec="seconds")
+    return {
+        **envelope["data"],
+        "stale": stale,
+        "actualizado_en": updated_at,
+    }
+
+
 def _get_with_cache(kind, location, ttl, fetch):
     key = f"weather:{kind}:{location['slug']}"
     envelope = cache_service.read(key)
 
     if _fresh(envelope, ttl):
-        return {**envelope["data"], "stale": False}
+        return _cache_response(envelope, stale=False)
 
     locked = cache_service.acquire_lock(key, 30)
     if not locked:
@@ -37,7 +49,7 @@ def _get_with_cache(kind, location, ttl, fetch):
             time.sleep(_LOCK_POLL_SECONDS)
             envelope = cache_service.read(key)
             if _fresh(envelope, ttl):
-                return {**envelope["data"], "stale": False}
+                return _cache_response(envelope, stale=False)
             locked = cache_service.acquire_lock(key, 30)
             if locked:
                 break
@@ -48,15 +60,19 @@ def _get_with_cache(kind, location, ttl, fetch):
         # entre la primera lectura y la adquisición del candado
         envelope = cache_service.read(key)
         if _fresh(envelope, ttl):
-            return {**envelope["data"], "stale": False}
+            return _cache_response(envelope, stale=False)
         try:
             data = fetch(location)
         except WeatherError:
             if envelope:
-                return {**envelope["data"], "stale": True}
+                return _cache_response(envelope, stale=True)
             raise
         cache_service.write(key, data, ttl + current_app.config["CACHE_STALE_EXTRA"])
-        return {**data, "stale": False}
+        return {
+            **data,
+            "stale": False,
+            "actualizado_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
     finally:
         if locked:
             cache_service.release_lock(key, locked)
@@ -116,7 +132,7 @@ def get_models(location):
     return _get_with_cache(
         "models",
         location,
-        current_app.config["CACHE_TTL_FORECAST"],
+        current_app.config["CACHE_TTL_MODELS"],
         open_meteo_client.fetch_models,
     )
 

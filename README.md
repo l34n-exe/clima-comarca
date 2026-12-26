@@ -74,7 +74,7 @@ El frontend nunca habla directo con los proveedores: todo pasa por la API, que v
 
 ### Decisiones de diseño
 
-- **Redis como caché**: las APIs externas tienen límites y latencia; cachear por tipo de dato (clima actual 10 min, pronóstico 1 h, mareas 6 h) hace la app rápida y amable con los proveedores. El dato viejo se guarda `CACHE_STALE_EXTRA` (24 h) como respaldo.
+- **Redis como caché**: las APIs externas tienen límites y latencia; cachear por tipo de dato (clima actual 10 min, pronóstico 1 h, comparación de modelos y mareas 6 h) hace la app rápida y amable con los proveedores. El dato viejo se guarda `CACHE_STALE_EXTRA` (24 h) como respaldo.
 - **`stale` explícito**: cuando el proveedor falla y se sirve un dato viejo, la respuesta lo marca con `stale: true` y la UI lo indica. Es preferible mostrar información vencida y señalada que un error vacío.
 - **Candado anti-stampede**: al vencer una clave, un `SET NX EX` en Redis hace que un solo request salga a buscar el dato; el resto espera y lee el caché.
 - **Localidad cercana en backend**: el navegador envía las coordenadas autorizadas por la persona como JSON en `POST /locations/nearest`; el backend valida rangos y calcula la distancia sin guardarlas.
@@ -111,6 +111,7 @@ Variables de entorno configurables en `.env` (ver `.env.example`):
 | `CORS_ORIGINS`            | Orígenes permitidos, separados por comas                      | `http://localhost:5173`                                |
 | `CACHE_TTL_CURRENT`       | Frescura del clima actual (segundos)                          | `600`                                                  |
 | `CACHE_TTL_FORECAST`      | Frescura del pronóstico (segundos)                            | `3600`                                                 |
+| `CACHE_TTL_MODELS`        | Frescura de la comparación de modelos (segundos)              | `21600`                                                |
 | `CACHE_TTL_TIDES`         | Frescura de las mareas (segundos)                             | `21600`                                                |
 | `CACHE_TTL_OBSERVATION`   | Frescura de la observación METAR (segundos)                   | `600`                                                  |
 | `CACHE_STALE_EXTRA`       | Retención extra del dato viejo para `stale` (segundos)        | `86400`                                                |
@@ -186,6 +187,7 @@ docker build -t clima-comarca . && docker run -p 8080:8080 --env-file .env clima
 - **Muestreo de precisión**: depende del workflow de GitHub Actions y de que el mismo secreto `ACCURACY_SAMPLER_TOKEN` esté configurado en GitHub y Render. `GET /accuracy` es de solo lectura; el endpoint de muestreo rechaza requests sin autenticación.
 - **Mareas**: estimación del modelo marino global (~8 km), no tablas oficiales; en comparaciones puntuales los horarios difirieron en alrededor de una hora y las alturas no coinciden con las tablas. No sirve para navegar.
 - **Respaldo MET Norway**: sin ráfagas, sin comparación de modelos y con probabilidad de lluvia estimada; el pie de página avisa cuándo está activo.
+- **Comparación de modelos**: depende de Open-Meteo. Si el proveedor limita las consultas y no hay un resultado anterior en caché, la comparación informa que está temporalmente no disponible; el clima y el pronóstico siguen funcionando.
 - **Rate limit**: 120 req/min por IP; si se supera, la API responde 429 y el frontend muestra el error hasta que se libera la ventana.
 
 ## Fuentes de datos

@@ -42,9 +42,14 @@ def serialize_models(payload):
             "modelos": entries,
         })
 
-    return {
+    result = {
         "localidad": require_text(payload.get("localidad"), "modelos.localidad"),
         "modelos": models,
         "dias": result_days,
         "stale": require_boolean(payload.get("stale"), "modelos.stale"),
     }
+    if "actualizado_en" in payload:
+        result["actualizado_en"] = require_text(
+            payload.get("actualizado_en"), "modelos.actualizado_en"
+        )
+    return result

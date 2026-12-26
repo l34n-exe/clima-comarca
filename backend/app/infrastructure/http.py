@@ -3,7 +3,7 @@ import time
 import requests # type: ignore
 from flask import current_app # type: ignore
 
-from ..core.exceptions import WeatherError
+from ..core.exceptions import ProviderRateLimitError, WeatherError
 
 
 def _retryable(exc):
@@ -48,4 +48,14 @@ def get(url, params=None, headers=None):
     current_app.logger.warning(
         "Proveedor inaccesible tras %s intento(s): %s %s", attempt + 1, url, error
     )
+    if (
+        isinstance(error, requests.HTTPError)
+        and error.response is not None
+        and error.response.status_code == 429
+    ):
+        headers = getattr(error.response, "headers", None) or {}
+        raise ProviderRateLimitError(
+            "El proveedor limitó temporalmente las solicitudes",
+            retry_after=headers.get("Retry-After"),
+        ) from error
     raise WeatherError(str(error)) from error
