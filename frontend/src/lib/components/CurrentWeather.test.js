@@ -19,7 +19,7 @@ describe('CurrentWeather', () => {
     });
 
     expect(screen.getByText('Mayormente despejado')).toBeInTheDocument();
-    expect(screen.getByText('E a 14 km/h')).toBeInTheDocument();
+    expect(screen.getByText('E · 14 km/h')).toBeInTheDocument();
     expect(screen.getByText('63 %')).toBeInTheDocument();
   });
 

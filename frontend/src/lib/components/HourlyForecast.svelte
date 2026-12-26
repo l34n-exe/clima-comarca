@@ -1,5 +1,5 @@
 <script>
-  import { num } from "../utils/format.js";
+  import { num, compass } from "../utils/format.js";
 
   let { hours } = $props();
   const W = 720;
@@ -28,6 +28,13 @@
   let labels = $derived(
     hours.filter((_, index) => index % 4 === 0 || index === hours.length - 1),
   );
+  let rainTotal = $derived(hours.reduce((sum, hour) => sum + (Number(hour.lluvia_mm) || 0), 0));
+  let maxRain = $derived(Math.max(...hours.map((hour) => Number(hour.lluvia_mm) || 0)));
+  let maxUv = $derived(Math.max(...hours.map((hour) => Number(hour.uv_index) || 0)));
+  let minVisibility = $derived(hours
+    .map((hour) => hour.visibility_km)
+    .filter((value) => value != null)
+    .reduce((min, value) => Math.min(min, Number(value)), Infinity));
 
   const firstIndexOf = (values, target) => values.indexOf(target);
   // Mínimo y máximo de temperatura; picos de viento medio y de ráfagas
@@ -140,13 +147,29 @@
     {#if hoverWind}
       {@const h = hours[hoverWind.index]}
       <div class="tip" style="left:{hoverWind.px}px">
-        {h.hora.slice(11, 16)} · viento {num(h.viento_kmh, 0)}{#if h.rafaga_kmh != null} · ráfagas {num(h.rafaga_kmh, 0)} km/h{/if}
+        {h.hora.slice(11, 16)} · viento {h.viento_dir != null ? compass(h.viento_dir) : ""} {num(h.viento_kmh, 0)}{#if h.rafaga_kmh != null} · ráfagas {num(h.rafaga_kmh, 0)} km/h{/if}
       </div>
     {/if}
   </div>
+</div>
+<div class="hourly-summary">
+  <div><span>Precipitación acumulada</span><strong>{num(rainTotal, 1)} mm</strong><small>Pico horario: {num(maxRain, 1)} mm</small></div>
+  {#if maxUv > 0}
+    <div><span>UV máximo</span><strong>{num(maxUv, 1)}</strong><small>Protección solar recomendada</small></div>
+  {/if}
+  {#if Number.isFinite(minVisibility)}
+    <div><span>Visibilidad mínima</span><strong>{num(minVisibility, 1)} km</strong><small>En las próximas 24 h</small></div>
+  {/if}
 </div>
 <div class="hourly-labels">
   {#each labels as hour (hour.hora)}
     <span>{hour.hora.slice(11, 16)}</span>
   {/each}
 </div>
+
+<style>
+  .hourly-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+  .hourly-summary div { display: grid; border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem; }
+  .hourly-summary span, .hourly-summary small { color: var(--muted); }
+  .hourly-summary strong { font-size: 1.25rem; }
+</style>

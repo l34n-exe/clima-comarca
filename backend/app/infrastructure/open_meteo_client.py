@@ -58,7 +58,8 @@ def fetch_current(location):
         "latitude": location["lat"],
         "longitude": location["lon"],
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,"
-                   "wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code",
+                   "wind_speed_10m,wind_gusts_10m,wind_direction_10m,"
+                   "weather_code,uv_index,visibility",
         "timezone": current_app.config["TIMEZONE"],
     })
     try:
@@ -88,6 +89,8 @@ def fetch_current(location):
             "viento_kmh": c["wind_speed_10m"],
             "rafaga_kmh": gusts,
             "viento_dir": c["wind_direction_10m"],
+            "uv_index": c.get("uv_index"),
+            "visibility_km": round(c["visibility"] / 1000, 1) if isinstance(c.get("visibility"), (int, float)) else None,
             "codigo": c["weather_code"],
             "descripcion": _describe(c["weather_code"]),
             "hora": c["time"],
@@ -102,9 +105,9 @@ def fetch_forecast(location):
         "longitude": location["lon"],
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,"
                  "precipitation_sum,precipitation_probability_max,wind_speed_10m_max,"
-                 "wind_gusts_10m_max,sunrise,sunset",
-        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,"
-                  "precipitation_probability",
+                 "wind_gusts_10m_max,uv_index_max,sunrise,sunset",
+        "hourly": "temperature_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,"
+                  "precipitation,precipitation_probability,visibility,uv_index",
         "forecast_days": 7,
         "timezone": current_app.config["TIMEZONE"],
     })
@@ -147,6 +150,11 @@ def fetch_forecast(location):
             raise WeatherError(
                 "Respuesta inesperada: daily.weather_code no coincide con daily.time"
             )
+        uv_max = d.get("uv_index_max")
+        if uv_max is not None and (
+            not isinstance(uv_max, list) or len(uv_max) != len(dates)
+        ):
+            raise WeatherError("Respuesta inesperada: daily.uv_index_max no coincide con daily.time")
         for value in d["weather_code"]:
             _require_integer(value, "daily.weather_code")
         for field in ("sunrise", "sunset"):
@@ -168,6 +176,7 @@ def fetch_forecast(location):
                 "rafaga_max_kmh": gusts[i],
                 "amanecer": d["sunrise"][i],
                 "atardecer": d["sunset"][i],
+                "uv_index_max": uv_max[i] if uv_max is not None else None,
                 "codigo": d["weather_code"][i],
                 "descripcion": _describe(d["weather_code"][i]),
             }
@@ -224,7 +233,11 @@ def fetch_forecast(location):
                 "temp": hourly["temperature_2m"][index],
                 "viento_kmh": hourly["wind_speed_10m"][index],
                 "rafaga_kmh": hourly_gusts[index] if hourly_gusts else None,
+                "viento_dir": hourly["wind_direction_10m"][index] if isinstance(hourly.get("wind_direction_10m"), list) and index < len(hourly["wind_direction_10m"]) else None,
                 "prob_lluvia": hourly["precipitation_probability"][index],
+                "lluvia_mm": hourly["precipitation"][index] if isinstance(hourly.get("precipitation"), list) and index < len(hourly["precipitation"]) else 0.0,
+                "visibility_km": round(hourly["visibility"][index] / 1000, 1) if isinstance(hourly.get("visibility"), list) and index < len(hourly["visibility"]) and isinstance(hourly["visibility"][index], (int, float)) else None,
+                "uv_index": hourly["uv_index"][index] if isinstance(hourly.get("uv_index"), list) and index < len(hourly["uv_index"]) else None,
             }
             for index in range(start_index, start_index + 24)
         ]
@@ -241,7 +254,7 @@ def fetch_tides(location):
     raw = _request(current_app.config["MARINE_API_URL"], {
         "latitude": location["lat"],
         "longitude": location["lon"],
-        "hourly": "sea_level_height_msl",
+        "hourly": "sea_level_height_msl,wave_height,wave_direction,wave_period",
         "forecast_days": 3,
         "timezone": current_app.config["TIMEZONE"],
     })
@@ -275,6 +288,11 @@ def fetch_tides(location):
         "localidad": location["nombre"],
         "mareas": find_extremes(times, heights),
         "serie": [{"hora": time, "altura_m": round(height, 2)} for time, height in zip(times, heights)],
+        "oleaje": {
+            "altura_m": next((v for v in hourly.get("wave_height", []) if _is_number(v)), None),
+            "direccion_deg": next((v for v in hourly.get("wave_direction", []) if _is_number(v)), None),
+            "periodo_s": next((v for v in hourly.get("wave_period", []) if _is_number(v)), None),
+        },
         "referencia": "nivel medio del mar",
         "aviso": "Estimación de un modelo global (~8 km), no oficial. Los horarios pueden "
                  "diferir en alrededor de una hora y las alturas no coinciden con las tablas "

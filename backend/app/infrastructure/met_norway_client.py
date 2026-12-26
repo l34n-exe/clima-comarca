@@ -116,6 +116,8 @@ def fetch_current(location):
         "viento_kmh": wind_ms * 3.6,
         "rafaga_kmh": None,
         "viento_dir": _require(instant, "wind_from_direction"),
+        "uv_index": None,
+        "visibility_km": None,
         "codigo": code,
         "descripcion": _describe_wmo(code),
         "hora": hora,
@@ -151,6 +153,10 @@ def fetch_forecast(location):
             # MET Norway no informa ráfagas: null, no un valor de relleno
             "rafaga_kmh": None,
             "prob_lluvia": 100.0 if precip >= 0.1 else 0.0,
+            "viento_dir": _require(instant, "wind_from_direction") if "wind_from_direction" in instant else None,
+            "lluvia_mm": precip,
+            "visibility_km": None,
+            "uv_index": None,
             "codigo": code,
             "precip_mm": precip,
         })
@@ -198,6 +204,7 @@ def fetch_forecast(location):
             "rafaga_max_kmh": None,
             "amanecer": amanecer,
             "atardecer": atardecer,
+            "uv_index_max": None,
             "codigo": code,
             "descripcion": _describe_wmo(code),
         })

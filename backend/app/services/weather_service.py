@@ -14,7 +14,7 @@ _LOCK_POLL_SECONDS = 0.3
 # Versión del formato cacheado del pronóstico: subirla cuando cambie la
 # forma de los datos (campos nuevos, renombres, semántica) para invalidar
 # entradas viejas que ya no tienen la estructura esperada
-FORECAST_CACHE_VERSION = 3
+FORECAST_CACHE_VERSION = 4
 
 
 def _fresh(envelope, ttl):

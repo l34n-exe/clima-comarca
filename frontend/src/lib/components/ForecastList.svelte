@@ -16,7 +16,7 @@
   <table>
     <caption class="sr">Pronóstico de los próximos 7 días</caption>
     <thead>
-      <tr><th>Día</th><th>Cielo</th><th>Temperatura</th><th>Lluvia</th><th>Viento / ráfaga máx.</th><th>Sol</th></tr>
+      <tr><th>Día</th><th>Cielo</th><th>Temperatura</th><th>Lluvia</th><th>Viento / ráfaga máx.</th><th>UV máx.</th><th>Sol</th></tr>
     </thead>
     <tbody>
       {#each days as d (d.fecha)}
@@ -34,6 +34,7 @@
           <td class="nowrap">
             {num(d.viento_max_kmh, 0)} km/h{#if d.rafaga_max_kmh != null} · ráfagas {num(d.rafaga_max_kmh, 0)} km/h{/if}
           </td>
+          <td class="nowrap">{d.uv_index_max != null ? num(d.uv_index_max, 1) : "—"}</td>
           <td class="nowrap">{timeOf(d.amanecer)} / {timeOf(d.atardecer)}</td>
         </tr>
       {/each}

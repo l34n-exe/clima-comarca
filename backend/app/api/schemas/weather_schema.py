@@ -34,6 +34,9 @@ def serialize_weather(payload):
     result["rafaga_kmh"] = (
         None if gusts is None else require_number(gusts, "clima.rafaga_kmh")
     )
+    for field in ("uv_index", "visibility_km"):
+        value = payload.get(field)
+        result[field] = None if value is None else require_number(value, f"clima.{field}")
     result["fuente"] = _optional_text(payload.get("fuente"))
     return result
 
@@ -59,6 +62,10 @@ def serialize_forecast(payload):
         result_day["rafaga_max_kmh"] = (
             None if gust is None else require_number(gust, f"pronóstico.dias[{index}].rafaga_max_kmh")
         )
+        uv = day.get("uv_index_max")
+        result_day["uv_index_max"] = (
+            None if uv is None else require_number(uv, f"pronóstico.dias[{index}].uv_index_max")
+        )
         for field in ("amanecer", "atardecer"):
             result_day[field] = require_text(
                 day.get(field), f"pronóstico.dias[{index}].{field}"
@@ -81,6 +88,15 @@ def serialize_forecast(payload):
         gust = hour.get("rafaga_kmh")
         result_hour["rafaga_kmh"] = (
             None if gust is None else require_number(gust, f"pronóstico.horas[{index}].rafaga_kmh")
+        )
+        for field in ("viento_dir", "visibility_km", "uv_index"):
+            value = hour.get(field)
+            result_hour[field] = (
+                None if value is None else require_number(value, f"pronóstico.horas[{index}].{field}")
+            )
+        lluvia = hour.get("lluvia_mm")
+        result_hour["lluvia_mm"] = (
+            0.0 if lluvia is None else require_number(lluvia, f"pronóstico.horas[{index}].lluvia_mm")
         )
         result_hours.append(result_hour)
 

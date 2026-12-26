@@ -82,6 +82,7 @@ def test_forecast_contract_is_returned(client, monkeypatch):
         "rafaga_max_kmh": 32.0,
         "amanecer": "2026-11-18T06:00",
         "atardecer": "2026-11-18T20:00",
+        "uv_index_max": None,
         "codigo": 1,
         "descripcion": "Mayormente despejado",
     }

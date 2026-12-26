@@ -17,6 +17,8 @@
   import Accuracy from "./lib/components/Accuracy.svelte";
   import SearchBar from "./lib/components/SearchBar.svelte";
   import Hero from "./lib/components/Hero.svelte";
+  import AlertPanel from "./lib/components/AlertPanel.svelte";
+  import BeachInfo from "./lib/components/BeachInfo.svelte";
   // El gráfico de mareas (LayerChart) pesa mucho: se descarga recién
   // cuando se elige una playa, no al abrir la página
   const loadTideChart = () => import("./lib/components/TideChart.svelte");
@@ -236,11 +238,13 @@
         <p class="error" role="alert">{errors.models}</p>
         <button type="button" onclick={() => select(selected)}>Reintentar</button>
       {/if}
+      <AlertPanel {weather} {forecast} {tides} />
     </section>
 
     {#if selected.tipo === "playa"}
       <section class="tides">
         <h2>Mareas</h2>
+        <BeachInfo {weather} {tides} {forecast} stale={weather?.stale || tides?.stale || forecast?.stale} />
         {#if errors.tides}
           <p class="error" role="alert">{errors.tides}</p>
           <button type="button" onclick={() => select(selected)}

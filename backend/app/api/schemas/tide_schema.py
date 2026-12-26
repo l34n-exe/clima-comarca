@@ -8,6 +8,17 @@ from .validation import (
 )
 
 
+def _serialize_swell(value):
+    if value is None:
+        return {"altura_m": None, "direccion_deg": None, "periodo_s": None}
+    value = require_mapping(value, "mareas.oleaje")
+    result = {}
+    for field in ("altura_m", "direccion_deg", "periodo_s"):
+        item = value.get(field)
+        result[field] = None if item is None else require_number(item, f"mareas.oleaje.{field}")
+    return result
+
+
 def serialize_tides(payload):
     payload = require_mapping(payload, "mareas")
     extremes = require_list(payload.get("mareas"), "mareas.mareas")
@@ -41,6 +52,7 @@ def serialize_tides(payload):
         "localidad": require_text(payload.get("localidad"), "mareas.localidad"),
         "mareas": result_extremes,
         "serie": result_series,
+        "oleaje": _serialize_swell(payload.get("oleaje")),
         "referencia": require_text(payload.get("referencia"), "mareas.referencia"),
         "aviso": require_text(payload.get("aviso"), "mareas.aviso"),
         "stale": require_boolean(payload.get("stale"), "mareas.stale"),
